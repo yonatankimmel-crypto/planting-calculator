@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from shapely import Point, Polygon, affinity, box
+from shapely import LineString, Point, Polygon, affinity, box
 
 import calc
 
@@ -235,7 +235,7 @@ def test_a_ring_is_planted_all_around():
 def test_far_fewer_than_the_target_gives_a_warning():
     r = calc.place(box(0, 0, 20, 9), [("tree", 100, 6)])
     assert r["target"]["tree"] == 6 and r["placed"]["tree"] == 3
-    assert r["narrow"]
+    assert r["few"]
 
 
 def test_a_plant_does_not_fill_the_place_of_another():
@@ -265,3 +265,15 @@ def test_a_zone_without_plants_still_cuts_and_has_no_error():
     old, new = json.loads(calc.calculate_json(json.dumps(project), CSV))["zones"]
     assert old["area_m2"] == 50
     assert new["area_m2"] == 50 and new["error"] is None and new["points"] == []
+
+
+def test_a_long_bent_strip_with_many_plants_is_filled():
+    line = LineString([(i * 10.8, (i % 2) * 5.16) for i in range(24)])
+    r = calc.place(line.buffer(0.275, cap_style="flat", join_style="mitre"), [("a", 100, 0.5)])
+    assert r["target"]["a"] > 500
+    assert not r["few"]
+
+
+def test_a_roomy_square_has_no_warning():
+    r = calc.place(SQUARE, [("a", 100, 2)])
+    assert not r["narrow"] and not r["few"]

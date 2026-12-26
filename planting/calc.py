@@ -17,7 +17,7 @@ MAX_SINGLE = 20_000
 MAX_MIX = 2_000
 MAX_CELLS = 50_000          # spots of the finest grid in the bounding box
 MAX_CELLS_MIX = 6_000       # and in the zone itself
-MAX_SCAN = 500              # up to this many plants, more than one layout is tried
+MAX_SCAN = 500              # up to this many plants, more than one layout is always tried
 FEW = 0.6                   # a smaller share of the target gives a warning
 
 
@@ -159,13 +159,19 @@ def _layout(area, mix):
             or not single and area.area / cell > MAX_CELLS_MIX):
         raise ValueError("יש יותר מדי צמחים בשטח. בדקו את קנה המידה ואת המרווחים, או חלקו את השטח.")
 
+    def is_few(points):
+        placed = _count(points, spacing)
+        return any(placed[p] < FEW * target[p] and target[p] - placed[p] > 1 for p in spacing)
+
     layouts = []
     if single:
         plant, _, s = mix[0]
         layouts.append([(plant, float(x), float(y)) for x, y in _place_one(_inset(area, s)[0], s)])
-    if not single or total <= MAX_SCAN:
+    # Scanning is slow, so a large zone is scanned only when the grid leaves it rather empty.
+    scan = total <= MAX_SCAN or single and total <= MAX_MIX and is_few(layouts[0])
+    if not single or scan:
         layouts.append(_place_mix(area, spacing, target))
-    if total <= MAX_SCAN:
+    if scan:
         # A straight grid does not follow a bent or split zone; a scan along it often does.
         layouts.append(_place_mix(area, spacing, target, lengthwise=True))
 
@@ -178,9 +184,8 @@ def _layout(area, mix):
         spot = area.representative_point()
         points = [(mix[0][0], spot.x, spot.y)]
     placed = _count(points, spacing)
-    narrow = (any(_inset(area, s)[1] for s in spacing.values())
-              or any(placed[p] < FEW * target[p] and target[p] - placed[p] > 1 for p in spacing))
-    return {"points": points, "placed": placed, "target": target, "narrow": narrow}
+    narrow = any(_inset(area, s)[1] for s in spacing.values())
+    return {"points": points, "placed": placed, "target": target, "narrow": narrow, "few": is_few(points)}
 
 
 def place(area, mix):
@@ -251,7 +256,7 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
     results, planted = [], []
     for i, (zone, shape) in enumerate(zip(zones, shapes)):
         result = {"id": zone["id"], "name": zone["name"], "layer": zone["layer"],
-                  "area_m2": 0, "narrow": False, "error": None, "points": [], "rows": []}
+                  "area_m2": 0, "narrow": False, "few": False, "error": None, "points": [], "rows": []}
         results.append(result)
         try:
             if shape is None:
@@ -270,7 +275,7 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
         except ValueError as error:
             result["error"] = str(error)
             continue
-        result["narrow"] = layout["narrow"]
+        result["narrow"], result["few"] = layout["narrow"], layout["few"]
         result["points"] = [{"plant": p, "x": x / factor, "y": y / factor}
                             for p, x, y in layout["points"]]
         edited = {item["plant"] for item in zone["mix"] if item.get("spacing") is not None}

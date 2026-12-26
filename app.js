@@ -439,7 +439,8 @@ function zoneRow(zone) {
     write(message, text);
     message.classList.toggle("error", pythonFailed || Boolean(row?.error));
     write(area, row?.area_m2 ? `שטח: ${format(row.area_m2, 1)} מ״ר` : "");
-    write(narrow, row?.narrow ? "השטח צר ביחס למרווח, כדאי לבדוק" : "");
+    write(narrow, row?.few ? "נכנסו הרבה פחות צמחים מהיעד, כדאי לבדוק"
+      : row?.narrow ? "השטח צר ביחס למרווח, כדאי לבדוק" : "");
   }
 
   const li = element("li", {}, name, layer, remove, list, add, area, narrow, message);
