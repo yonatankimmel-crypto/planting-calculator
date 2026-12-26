@@ -211,3 +211,57 @@ def test_a_tilted_area_holds_as_many_as_a_straight_one(depth):
     straight = calc.place(area, [("tree", 100, 6)])["placed"]["tree"]
     tilted = calc.place(affinity.rotate(area, 30), [("tree", 100, 6)])["placed"]["tree"]
     assert tilted >= straight
+
+
+def test_a_bent_strip_is_planted_along_its_length():
+    line = [(0, 0), (10, 0.7), (19, -1.3), (26, -4)]
+    strip = Polygon(line + [(x, y - 2.2) for x, y in reversed(line)])
+    assert calc.place(strip, [("a", 100, 2)])["placed"]["a"] >= 11
+
+
+def test_a_zone_split_in_two_is_planted_on_both_sides():
+    split = box(0, 0, 30, 2.2).union(box(0, 5.3, 30, 7.4))
+    points = calc.place(split, [("a", 100, 2)])["points"]
+    assert sum(y < 3 for _, _, y in points) >= 13
+    assert sum(y > 5 for _, _, y in points) >= 13
+
+
+def test_a_ring_is_planted_all_around():
+    ring = Point(0, 0).buffer(8).difference(Point(0, 0).buffer(5.8))
+    r = calc.place(ring, [("a", 100, 2)])
+    assert r["placed"]["a"] >= 15
+
+
+def test_far_fewer_than_the_target_gives_a_warning():
+    r = calc.place(box(0, 0, 20, 9), [("tree", 100, 6)])
+    assert r["target"]["tree"] == 6 and r["placed"]["tree"] == 3
+    assert r["narrow"]
+
+
+def test_a_plant_does_not_fill_the_place_of_another():
+    r = calc.place(box(0, 0, 30, 3), [("big", 95, 2), ("small", 5, 1)])
+    assert r["placed"]["small"] <= r["target"]["small"]
+    assert r["placed"]["big"] >= 13
+
+
+def test_a_narrow_mixed_hedge_is_filled_evenly():
+    r = calc.place(box(0, 0, 20, 1), [("a", 50, 2), ("b", 50, 2)])
+    assert sum(r["placed"].values()) >= 9
+    assert abs(r["placed"]["a"] - r["placed"]["b"]) <= 1
+
+
+def test_a_long_diagonal_strip_is_not_too_big():
+    strip = affinity.rotate(box(0, 0, 115, 3), 45)
+    assert sum(calc.place(strip, [("a", 50, 1), ("b", 50, 1)])["placed"].values()) > 200
+
+
+def test_a_zone_without_plants_still_cuts_and_has_no_error():
+    square = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    half = [[50, 0], [100, 0], [100, 100], [50, 100]]
+    project = {"scale": {"p1": [0, 0], "p2": [100, 0], "metres": 10}, "zones": [
+        {"id": 1, "name": "", "layer": "shrub", "points": square,
+         "mix": [{"plant": "pistacia-lentiscus", "percent": 100, "spacing": None}]},
+        {"id": 2, "name": "", "layer": "shrub", "points": half, "mix": []}]}
+    old, new = json.loads(calc.calculate_json(json.dumps(project), CSV))["zones"]
+    assert old["area_m2"] == 50
+    assert new["area_m2"] == 50 and new["error"] is None and new["points"] == []

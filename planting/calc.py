@@ -3,6 +3,7 @@ import io
 import json
 import math
 import platform
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -14,9 +15,10 @@ ROW = math.sqrt(3) / 2      # row distance in a triangular grid with spacing 1
 MIN_SPACING = 0.05          # metres
 MAX_SINGLE = 20_000
 MAX_MIX = 2_000
-MAX_CELLS_SINGLE = 50_000     # spots of the finest grid in the bounding box
-MAX_CELLS_MIX = 6_000
-MAX_NARROW_SCAN = 500
+MAX_CELLS = 50_000          # spots of the finest grid in the bounding box
+MAX_CELLS_MIX = 6_000       # and in the zone itself
+MAX_SCAN = 500              # up to this many plants, more than one layout is tried
+FEW = 0.6                   # a smaller share of the target gives a warning
 
 
 def versions() -> dict[str, str]:
@@ -111,52 +113,79 @@ def _place_one(inner, spacing):
 def _place_mix(area, spacing, target, lengthwise=False):
     """Scan bottom-up, or along the area; at each spot plant the species furthest behind its target."""
     finest = min(spacing.values())
-    xy = _grid(_inset(area, finest)[0], finest / 6)
+    inner = {p: _inset(area, s)[0] for p, s in spacing.items()}
+    # The edges are added because a thin inner part can fall between the spots of the grid.
+    edges = [shapely.get_coordinates(shapely.segmentize(shape, finest / 6)) for shape in inner.values()]
+    xy = np.vstack([_grid(_inset(area, finest)[0], finest / 6), *edges])
     if lengthwise:
         xy = xy[np.argsort(xy @ _long_side(area), kind="stable")]
     else:
         xy = xy[np.lexsort((xy[:, 0], np.round(xy[:, 1], 6)))]
-    free = {p: _inside(_inset(area, s)[0], xy) for p, s in spacing.items()}
+    free = {p: _inside(inner[p], xy) for p in spacing}
     count = dict.fromkeys(spacing, 0)
     points, waiting, k = [], sorted(spacing, key=lambda p: -spacing[p]), 0
+    someone_is_done = False
     while waiting:
         plant = min(waiting, key=lambda p: count[p] / target[p])
         ahead = np.flatnonzero(free[plant][k:])
         if not len(ahead):
-            waiting.remove(plant)
+            # No room left for this plant. The others stop at their targets, to keep the shares.
+            someone_is_done = True
+            waiting = [p for p in waiting if p != plant and count[p] < target[p]]
             continue
         k += ahead[0]
         x, y = xy[k]
         count[plant] += 1
         points.append((plant, float(x), float(y)))
+        if someone_is_done and count[plant] >= target[plant]:
+            waiting.remove(plant)
         distance = np.hypot(xy[:, 0] - x, xy[:, 1] - y)
         for p in spacing:
             free[p] &= distance >= (spacing[plant] + spacing[p]) / 2 - 1e-9
     return points
 
 
-def place(area, mix):
+def _count(points, plants):
+    return {p: sum(1 for q, _, _ in points if q == p) for p in plants}
+
+
+@lru_cache(maxsize=128)
+def _layout(area, mix):
     spacing = {p: s for p, _, s in mix}
     target = {p: max(1, round(pct / 100 * area.area / (ROW * s * s))) for p, pct, s in mix}
-    single = len(mix) == 1
-    cells = area.envelope.area / (ROW * min(spacing.values()) ** 2)
-    if (sum(target.values()) > (MAX_SINGLE if single else MAX_MIX)
-            or cells > (MAX_CELLS_SINGLE if single else MAX_CELLS_MIX)):
+    single, total = len(mix) == 1, sum(target.values())
+    cell = ROW * min(spacing.values()) ** 2
+    if (total > (MAX_SINGLE if single else MAX_MIX) or area.envelope.area / cell > MAX_CELLS
+            or not single and area.area / cell > MAX_CELLS_MIX):
         raise ValueError("יש יותר מדי צמחים בשטח. בדקו את קנה המידה ואת המרווחים, או חלקו את השטח.")
-    narrow = any(_inset(area, s)[1] for s in spacing.values())
+
+    layouts = []
     if single:
         plant, _, s = mix[0]
-        points = [(plant, float(x), float(y)) for x, y in _place_one(_inset(area, s)[0], s)]
-        if narrow and target[plant] <= MAX_NARROW_SCAN and cells <= MAX_CELLS_MIX:
-            # One grid seldom lines up with a narrow part, so try a scan along the area as well.
-            points = max(points, _place_mix(area, spacing, target, lengthwise=True), key=len)
-    else:
-        points = _place_mix(area, spacing, target)
+        layouts.append([(plant, float(x), float(y)) for x, y in _place_one(_inset(area, s)[0], s)])
+    if not single or total <= MAX_SCAN:
+        layouts.append(_place_mix(area, spacing, target))
+    if total <= MAX_SCAN:
+        # A straight grid does not follow a bent or split zone; a scan along it often does.
+        layouts.append(_place_mix(area, spacing, target, lengthwise=True))
+
+    def fullness(points):
+        placed = _count(points, spacing)
+        return min(placed[p] / target[p] for p in spacing), len(points)
+
+    points = max(layouts, key=fullness)
     if not points:
         spot = area.representative_point()
-        points, narrow = [(mix[0][0], spot.x, spot.y)], True
-    placed = {p: sum(1 for q, _, _ in points if q == p) for p in spacing}
+        points = [(mix[0][0], spot.x, spot.y)]
+    placed = _count(points, spacing)
+    narrow = (any(_inset(area, s)[1] for s in spacing.values())
+              or any(placed[p] < FEW * target[p] and target[p] - placed[p] > 1 for p in spacing))
     return {"points": points, "placed": placed, "target": target, "narrow": narrow}
+
+
+def place(area, mix):
+    """Lay out a mix of (plant, percent, spacing) in the area. Unchanged zones come from memory."""
+    return _layout(area, tuple(mix))
 
 
 def plants_json(plants_csv: str) -> str:
@@ -234,6 +263,8 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
             result["area_m2"] = round(area.area, 2)
             if newer and area.area < 1e-6:
                 raise ValueError("השטח מכוסה כולו על ידי שטחים חדשים יותר באותה שכבה.")
+            if not zone["mix"]:
+                continue        # no plants yet, but it does cut older zones
             mix = _mix(zone, plants)
             layout = place(area, mix)
         except ValueError as error:

@@ -154,6 +154,8 @@ const ZONE_FILL = "rgb(47 107 79 / 0.18)";
 
 function draw() {
   if (!state.image) return;
+  ctx.fillStyle = "#fff";   // a transparent image does not cover what was drawn before
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(state.image, 0, 0);
   for (const zone of state.zones) {
     line(zone.points, { closed: true, fill: ZONE_FILL });
@@ -190,10 +192,9 @@ const LOAD_FAILED = "טעינת פייתון נכשלה. בדקו את החיב�
 
 /** What Python needs to know. Names are left out: they do not change the result. */
 function project() {
-  const zones = state.zones
-    .filter((zone) => zone.mix.length)
-    .map(({ id, layer, points, mix }) => ({ id, name: "", layer, points, mix }));
-  return state.scale && zones.length ? JSON.stringify({ scale: state.scale, zones }) : null;
+  const zones = state.zones.map(({ id, layer, points, mix }) => ({ id, name: "", layer, points, mix }));
+  const planted = zones.some((zone) => zone.mix.length);
+  return state.scale && planted ? JSON.stringify({ scale: state.scale, zones }) : null;
 }
 
 /** Drops the result as soon as it no longer matches the state, and asks for a new one. */
@@ -260,8 +261,9 @@ function write(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/** A comma is refused: "1,250" can mean 1250 or 1.25. */
 const positive = (text) => {
-  const value = Number(text.trim().replace(",", "."));
+  const value = Number(text.trim());
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
@@ -347,7 +349,7 @@ function mixEntry(zone, item, rebuild) {
       if (item.spacing === 0) wrong.push("מרווח");
       percent.setAttribute("aria-invalid", item.percent === null);
       spacing.setAttribute("aria-invalid", item.spacing === 0);
-      write(error, wrong.length ? `${wrong.join(" ו")}: צריך מספר גדול מאפס.` : "");
+      write(error, wrong.length ? `${wrong.join(" ו")}: צריך מספר גדול מאפס, בלי פסיק.` : "");
       const counted = row?.rows.find((r) => r.plant === item.plant);
       const target = counted && Math.round(counted.target);
       write(count, !counted ? ""
@@ -361,6 +363,7 @@ function zoneRow(zone) {
   name.setAttribute("aria-label", `שם שטח ${zone.id}`);
   name.addEventListener("input", () => {
     zone.name = name.value;
+    renderSummary();
     draw();
   });
 
@@ -369,6 +372,10 @@ function zoneRow(zone) {
   for (const [value, text] of Object.entries(LAYERS)) layer.add(new Option(text, value));
   layer.value = zone.layer;
   layer.addEventListener("change", () => {
+    if (zone.mix.length && !confirm("שינוי השכבה ימחק את הצמחים של השטח. להמשיך?")) {
+      layer.value = zone.layer;
+      return;
+    }
     zone.layer = layer.value;
     zone.mix = [];   // plants belong to one layer
     render();
@@ -377,6 +384,7 @@ function zoneRow(zone) {
   const remove = element("button", { type: "button", textContent: "מחיקה" });
   remove.setAttribute("aria-label", `מחיקת שטח ${zone.id}`);
   remove.addEventListener("click", () => {
+    if (zone.mix.length && !confirm("למחוק את השטח ואת הצמחים שלו?")) return;
     state.zones.splice(state.zones.indexOf(zone), 1);
     render();
     $("draw").focus();
@@ -451,6 +459,16 @@ function renderZones() {
   for (const row of items) row.update();
 }
 
+/** The zones that the totals leave out, with the reason, or "". */
+function missingZones() {
+  if (!result) return "";
+  const missing = state.zones
+    .map((zone) => [zone, result.zones.find((r) => r.id === zone.id)])
+    .filter(([zone, row]) => !zone.mix.length || row?.error)
+    .map(([zone]) => `${zone.name || `שטח ${zone.id}`} (${zone.mix.length ? "יש שגיאה" : "אין צמחים"})`);
+  return missing.length ? `לא נכללים בכמויות: ${missing.join(", ")}` : "";
+}
+
 let listedTotals = null;   // the result the summary table was built from
 
 function renderSummary() {
@@ -474,6 +492,7 @@ function renderSummary() {
   else if (!totals.length) text = "הכמויות יופיעו כאן אחרי קנה מידה, שטח וצמחים.";
   write($("summary-status"), text);
   $("summary-status").classList.toggle("error", pythonFailed || Boolean(calcError));
+  write($("missing-zones"), totals.length ? missingZones() : "");
 }
 
 export function render() {
@@ -517,7 +536,8 @@ function planPicture() {
   const k = Math.min(Math.max(width, height) / 1000, width / 420);
   const columns = Math.max(1, Math.floor(width / (380 * k)));
   const perColumn = Math.ceil(result.totals.length / columns);
-  const picture = element("canvas", { width, height: height + Math.ceil((60 + 44 * perColumn) * k) });
+  const missing = missingZones();
+  const picture = element("canvas", { width, height: height + Math.ceil((60 + 44 * perColumn + (missing ? 30 : 0)) * k) });
   const target = picture.getContext("2d");
 
   target.fillStyle = "#fff";
@@ -551,6 +571,7 @@ function planPicture() {
     text(total.name_lat, right - 26 * k, y + 19 * k, [400, 13], { direction: "ltr", max });
     text(format(total.count), left, y, [600, 16], { align: "left" });
   });
+  if (missing) text(missing, width - 16 * k, picture.height - 20 * k, [400, 14], { max: width - 32 * k });
   return picture;
 }
 
@@ -677,9 +698,9 @@ $("undo").addEventListener("click", () => {
 
 $("metres-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const metres = Number($("metres").value.trim().replace(",", "."));
-  if (!(Number.isFinite(metres) && metres > 0)) {
-    $("metres-error").textContent = "צריך מספר גדול מאפס.";
+  const metres = positive($("metres").value);
+  if (metres === null) {
+    $("metres-error").textContent = "צריך מספר גדול מאפס, בלי פסיק.";
     $("metres").focus();
     return;
   }
