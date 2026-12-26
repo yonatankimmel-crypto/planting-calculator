@@ -1,11 +1,13 @@
 """All the calculations of the planting calculator. Runs both on the computer and in the browser."""
 import io
+import json
 import math
 import platform
 
 import numpy as np
 import pandas as pd
 import shapely
+from shapely import Point, Polygon
 
 LAYERS = ("tree", "shrub", "groundcover")
 ROW = math.sqrt(3) / 2      # row distance in a triangular grid with spacing 1
@@ -116,3 +118,112 @@ def place(area, mix):
         points, narrow = [(mix[0][0], spot.x, spot.y)], True
     placed = {p: sum(1 for q, _, _ in points if q == p) for p in spacing}
     return {"points": points, "placed": placed, "target": target, "narrow": narrow}
+
+
+def plants_json(plants_csv: str) -> str:
+    """The plant table as a JSON list; an empty cell is null."""
+    plants = load_plants(plants_csv).reset_index()
+    return plants.to_json(orient="records", force_ascii=False)
+
+
+def _positive(value):
+    return isinstance(value, (int, float)) and value > 0
+
+
+def _metres_per_pixel(scale):
+    pixels = Point(scale["p1"]).distance(Point(scale["p2"]))
+    if not (_positive(scale["metres"]) and pixels > 0):
+        raise ValueError("קנה מידה לא תקין: סמן שתי נקודות שונות והזן מרחק גדול מאפס.")
+    return scale["metres"] / pixels
+
+
+def _polygon(points, factor):
+    """The zone in metres, or None when the drawing is not a usable polygon."""
+    if len(points) < 3:
+        return None
+    polygon = Polygon(np.array(points, dtype=float) * factor)
+    return polygon if polygon.is_valid else None
+
+
+def _mix(zone, plants):
+    """Check the plant mix of a zone and return it as (plant, percent, spacing)."""
+    mix, seen, total = [], set(), 0
+    if zone["layer"] not in LAYERS:
+        raise ValueError("שכבה לא מוכרת.")
+    for item in zone["mix"]:
+        plant, percent, spacing = item["plant"], item["percent"], item.get("spacing")
+        if plant not in plants.index:
+            raise ValueError("נבחר צמח שלא נמצא בטבלה.")
+        name = plants.at[plant, "name_he"]
+        if plant in seen:
+            raise ValueError(f"הצמח {name} מופיע פעמיים באותו פוליגון.")
+        if plants.at[plant, "layer"] != zone["layer"]:
+            raise ValueError(f"הצמח {name} לא שייך לשכבה של הפוליגון.")
+        if not _positive(percent):
+            raise ValueError(f"האחוז של {name} חייב להיות גדול מאפס.")
+        if spacing is None:
+            spacing = float(plants.at[plant, "spacing_m"])
+        if not _positive(spacing):
+            raise ValueError(f"המרווח של {name} חייב להיות גדול מאפס.")
+        seen.add(plant)
+        total += percent
+        mix.append((plant, percent, spacing))
+    if not math.isclose(total, 100, abs_tol=0.1):
+        raise ValueError("סכום האחוזים בפוליגון חייב להיות 100.")
+    return mix
+
+
+def calculate_json(project_json: str, plants_csv: str) -> str:
+    """Lay out every zone of the project. A newer zone cuts older ones of its layer."""
+    project = json.loads(project_json)
+    plants = load_plants(plants_csv)
+    factor = _metres_per_pixel(project["scale"])
+    zones = project["zones"]
+    shapes = [_polygon(z["points"], factor) for z in zones]
+    results, planted = [], []
+    for i, (zone, shape) in enumerate(zip(zones, shapes)):
+        result = {"id": zone["id"], "name": zone["name"], "layer": zone["layer"],
+                  "area_m2": 0, "narrow": False, "error": None, "points": [], "rows": []}
+        results.append(result)
+        try:
+            if shape is None:
+                raise ValueError("הפוליגון לא תקין: צריך לפחות 3 נקודות, "
+                                 "והקווים לא יכולים להיות חוצים זה את זה או על קו אחד.")
+            newer = [s for z, s in zip(zones[i + 1:], shapes[i + 1:])
+                     if s is not None and z["layer"] == zone["layer"]]
+            area = shape.difference(shapely.union_all(newer)) if newer else shape
+            result["area_m2"] = round(area.area, 2)
+            if newer and area.area < 1e-6:
+                raise ValueError("הפוליגון מכוסה כולו על ידי פוליגונים חדשים יותר באותה שכבה.")
+            mix = _mix(zone, plants)
+            layout = place(area, mix)
+        except ValueError as error:
+            result["error"] = str(error)
+            continue
+        result["narrow"] = layout["narrow"]
+        result["points"] = [{"plant": p, "x": x / factor, "y": y / factor}
+                            for p, x, y in layout["points"]]
+        edited = {item["plant"] for item in zone["mix"] if item.get("spacing") is not None}
+        result["rows"] = [
+            {"plant": p, "name_he": plants.at[p, "name_he"], "spacing": s,
+             "spacing_type": "edited" if p in edited else plants.at[p, "spacing_type"],
+             "placed": layout["placed"][p], "target": layout["target"][p]}
+            for p, _, s in mix]
+        planted += [p for p, _, _ in layout["points"]]
+    return json.dumps({"zones": results, "totals": _totals(planted, plants)},
+                      ensure_ascii=False, allow_nan=False)
+
+
+def _totals(planted, plants):
+    counts = pd.DataFrame({"plant": planted}, dtype=object).groupby("plant").size()
+    table = counts.rename("count").to_frame().join(plants[["name_he", "name_lat"]])
+    table = table.rename_axis("plant").reset_index().sort_values("name_he")
+    return table[["plant", "name_he", "name_lat", "count"]].to_dict("records")
+
+
+def quantities_csv(result_json: str) -> str:
+    """The totals as CSV text; the leading BOM makes Excel read the Hebrew."""
+    totals = json.loads(result_json)["totals"]
+    table = pd.DataFrame(totals, columns=["name_he", "name_lat", "count"])
+    table.columns = ["שם עברי", "שם לטיני", "כמות"]
+    return "\ufeff" + table.to_csv(index=False, lineterminator="\r\n")

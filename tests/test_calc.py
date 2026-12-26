@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,104 @@ def test_narrow_strip_still_gets_plants_and_a_warning():
 def test_huge_area_is_refused():
     with pytest.raises(ValueError, match="קנה המידה"):
         calc.place(box(0, 0, 5000, 5000), [("a", 100, 1)])
+
+
+def zone(id, pts, plant="pistacia-lentiscus", layer="shrub", **mix):
+    return {"id": id, "name": id, "layer": layer, "points": pts,
+            "mix": [{"plant": plant, "percent": 100, "spacing": None, **mix}]}
+
+
+def sq(x0, x1):
+    return [[x0, 0], [x1, 0], [x1, 100], [x0, 100]]
+
+
+def run(*zones, metres=10):
+    project = {"scale": {"p1": [0, 0], "p2": [100, 0], "metres": metres}, "zones": list(zones)}
+    return json.loads(calc.calculate_json(json.dumps(project), CSV))
+
+
+def test_scale_and_count():
+    z = run(zone("a", sq(0, 100)))["zones"][0]
+    assert z["area_m2"] == 100 and z["rows"][0]["placed"] == 23
+    assert max(p["x"] for p in z["points"]) <= 90.001   # pixels, half a spacing from the edge
+
+
+def test_newer_zone_cuts_older_in_same_layer():
+    old, new = run(zone("old", sq(0, 100)), zone("new", sq(50, 150)))["zones"]
+    assert (old["area_m2"], new["area_m2"]) == (50, 100)
+    assert (old["rows"][0]["placed"], new["rows"][0]["placed"]) == (10, 23)
+
+
+def test_different_layers_overlap():
+    r = run(zone("a", sq(0, 100)), zone("b", sq(0, 100), "rosmarinus-prostrate", "groundcover"))
+    assert [z["area_m2"] for z in r["zones"]] == [100, 100]
+
+
+def test_bad_zone_reports_error_and_does_not_cut_others():
+    bow = [[0, 0], [100, 100], [100, 0], [0, 100]]
+    good, bad = run(zone("good", sq(0, 100)), zone("bad", bow))["zones"]
+    assert good["area_m2"] == 100 and good["error"] is None
+    assert "חוצים" in bad["error"] and bad["points"] == []
+
+
+def test_fully_covered_zone():
+    old, _ = run(zone("old", sq(0, 100)), zone("new", sq(0, 100)))["zones"]
+    assert old["area_m2"] == 0 and "מכוסה" in old["error"]
+
+
+def test_percentages_layer_and_spacing_are_checked():
+    assert "100" in run(zone("a", sq(0, 100), percent=80))["zones"][0]["error"]
+    assert "שכבה" in run(zone("a", sq(0, 100), layer="tree"))["zones"][0]["error"]
+    assert "מרווח" in run(zone("a", sq(0, 100), spacing=0))["zones"][0]["error"]
+
+
+def test_edited_spacing_is_marked():
+    row = run(zone("a", sq(0, 100), spacing=1))["zones"][0]["rows"][0]
+    assert row["spacing_type"] == "edited" and row["placed"] == 105
+
+
+def test_scale_must_be_positive():
+    with pytest.raises(ValueError, match="קנה מידה"):
+        run(zone("a", sq(0, 100)), metres=0)
+
+
+def test_csv_opens_in_excel_with_hebrew_totals():
+    r = run(zone("a", sq(0, 100)), zone("b", sq(200, 300)))
+    assert r["totals"][0]["count"] == 46
+    text = calc.quantities_csv(json.dumps(r))
+    assert text.startswith("\ufeffשם עברי,שם לטיני,כמות")
+    assert "אלת המסטיק,Pistacia lentiscus,46" in text
+
+
+def test_plants_json_list():
+    items = json.loads(calc.plants_json(CSV))
+    by_id = {p["id"]: p for p in items}
+    assert len(items) == 25
+    lentisk = by_id["pistacia-lentiscus"]
+    assert lentisk["name_he"] == "אלת המסטיק"
+    assert lentisk["spacing_m"] == 2.0 and lentisk["water_l_m2_year"] == 0
+    sage = by_id["salvia-fruticosa"]
+    assert sage["spacing_type"] == "estimate" and sage["spacing_m"] == 1.0
+    assert by_id["gleditsia"]["water_l_m2_year"] is None
+
+
+def test_same_plant_twice_in_a_zone_is_an_error():
+    z = zone("a", sq(0, 100), percent=50)
+    z["mix"] *= 2
+    result = run(z)["zones"][0]
+    assert "פעמיים" in result["error"] and result["points"] == [] and result["rows"] == []
+
+
+def test_other_bad_zones_report_errors_and_totals_stay_empty():
+    r = run(zone("line", [[0, 0], [100, 0]]),
+            zone("plant", sq(0, 100), "no-such-plant"),
+            zone("layer", sq(0, 100), layer="roof"),
+            zone("zero", sq(0, 100), percent=0))
+    assert all(z["error"] and z["points"] == [] and z["rows"] == [] for z in r["zones"])
+    assert r["totals"] == []
+    assert calc.quantities_csv(json.dumps(r)).strip() == "\ufeffשם עברי,שם לטיני,כמות"
+
+
+def test_zone_with_wrong_mix_still_cuts():
+    old, new = run(zone("old", sq(0, 100)), zone("new", sq(50, 150), percent=80))["zones"]
+    assert old["area_m2"] == 50 and new["area_m2"] == 100 and new["error"]
