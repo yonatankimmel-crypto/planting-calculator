@@ -55,11 +55,36 @@
         <h2 id="zones-title"><span class="step">3</span> שטחים</h2>
         <p id="zones-missing" class="note">צריך קודם לבחור תמונה.</p>
         <button type="button" id="draw" disabled>ציור שטח חדש</button>
+        <p id="zones-scale" class="warning" hidden>צריך קנה מידה כדי לחשב</p>
         <ol id="zones"></ol>
+      </section>
+
+      <section aria-labelledby="summary-title">
+        <h2 id="summary-title"><span class="step">4</span> כמויות והורדה</h2>
+        <p id="summary-status" class="note" role="status"></p>
+        <table id="totals" hidden>
+          <thead><tr><th scope="col">צמח</th><th scope="col">כמות</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="actions">
+          <button type="button" id="save-csv" disabled>הורדת כמויות</button>
+          <button type="button" id="save-png" disabled>הורדת תוכנית</button>
+        </div>
+        <p id="export-error" class="error" role="alert"></p>
       </section>
     </div>
   </main>
-  <footer><p id="versions" dir="ltr"></p></footer>
+  <footer>
+    <details>
+      <summary>איך זה חושב?</summary>
+      <ul>
+        <li><bdi>Shapely</bdi>: שטחים וחיתוכים בין שטחים.</li>
+        <li><bdi>NumPy</bdi>: רשת נקודות השתילה.</li>
+        <li><bdi>pandas</bdi>: טבלת הצמחים וטבלת הכמויות.</li>
+      </ul>
+    </details>
+    <p id="versions" dir="ltr"></p>
+  </footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>
