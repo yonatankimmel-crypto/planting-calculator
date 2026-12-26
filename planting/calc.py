@@ -31,7 +31,7 @@ def versions() -> dict[str, str]:
 
 
 def load_plants(csv_text: str) -> pd.DataFrame:
-    """Read the plant table. A missing spacing is estimated from the plant width."""
+    """Read the plant table. The spacing is the width of the grown plant, so neighbours just touch."""
     plants = pd.read_csv(io.StringIO(csv_text))
     if not plants["layer"].isin(LAYERS).all():
         raise ValueError("בטבלת הצמחים יש שכבה לא מוכרת.")
@@ -39,9 +39,10 @@ def load_plants(csv_text: str) -> pd.DataFrame:
         raise ValueError("בטבלת הצמחים יש מזהה שמופיע פעמיים.")
     if plants["source_url"].isna().any():
         raise ValueError("בטבלת הצמחים יש צמח בלי קישור למקור.")
-    missing = plants["spacing_m"].isna()
-    plants.loc[missing, "spacing_m"] = plants.loc[missing, "width_m"]
-    plants.loc[missing, "spacing_type"] = "estimate"
+    if not (plants["width_m"] >= MIN_SPACING).all():
+        raise ValueError("בטבלת הצמחים יש צמח בלי קוטר.")
+    plants["spacing_m"] = plants["width_m"].astype(float)
+    plants["spacing_type"] = "width"
     return plants.set_index("id")
 
 
@@ -285,7 +286,7 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
              "placed": layout["placed"][p], "target": layout["target"][p]}
             for p, _, s in mix]
         planted += [p for p, _, _ in layout["points"]]
-    return json.dumps({"zones": results, "totals": _totals(planted, plants)},
+    return json.dumps({"zones": results, "totals": _totals(planted, plants), "total": len(planted)},
                       ensure_ascii=False, allow_nan=False)
 
 

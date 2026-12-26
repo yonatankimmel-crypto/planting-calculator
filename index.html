@@ -3,45 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>מחשבון שתילה</title>
+  <title>מחשבון השתילה - יונתן קימל · קורס AI</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@300;400;500;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>מחשבון שתילה</h1>
-    <p id="status" role="status">טוען פייתון…</p>
-  </header>
-  <main>
-    <div class="plan">
-      <p id="empty">כאן תופיע התוכנית. התחילו בשלב 1: בחירת תמונה.</p>
-      <div id="board" hidden>
-        <div id="toolbar">
-          <p id="hint" aria-live="polite"></p>
-          <div id="draw-actions" hidden>
-            <button type="button" id="finish" class="primary">סיום</button>
-            <button type="button" id="undo">מחיקת נקודה אחרונה</button>
-            <button type="button" id="cancel-draw">ביטול</button>
-          </div>
+  <div class="sheet">
+    <nav class="rail" aria-label="כלים">
+      <input type="file" id="file" class="visually-hidden" accept="image/jpeg,image/png">
+      <label for="file" class="button tool-image">בחירת תמונה</label>
+      <button type="button" id="measure" class="tool-measure" disabled>מדידת קנה מידה</button>
+      <button type="button" id="draw" class="tool-draw" disabled>ציור שטח חדש</button>
+    </nav>
+
+    <main>
+      <div class="toolbar">
+        <p id="hint" aria-live="polite"></p>
+        <div id="draw-actions" hidden>
+          <button type="button" id="finish" class="primary">סיום</button>
+          <button type="button" id="undo">מחיקת נקודה אחרונה</button>
+          <button type="button" id="cancel-draw">ביטול</button>
         </div>
-        <canvas id="canvas" dir="ltr" tabindex="0" aria-label="תמונת התוכנית"></canvas>
-      </div>
-    </div>
-
-    <div class="panel">
-      <section aria-labelledby="image-title">
-        <h2 id="image-title"><span class="step">1</span> תמונת תוכנית</h2>
-        <input type="file" id="file" class="visually-hidden" accept="image/jpeg,image/png">
-        <label for="file" class="button">בחירת תמונה</label>
-        <p id="file-name" class="note"></p>
-        <p id="file-error" class="error" role="alert"></p>
-        <p class="note">JPG או PNG. התמונה נשארת במחשב ולא נשלחת לשום מקום.</p>
-      </section>
-
-      <section aria-labelledby="scale-title">
-        <h2 id="scale-title"><span class="step">2</span> קנה מידה</h2>
-        <p id="scale-missing" class="note">צריך קודם לבחור תמונה.</p>
-        <p id="scale-value"></p>
-        <button type="button" id="measure" disabled>מדידת קנה מידה</button>
         <form id="metres-form" novalidate hidden>
           <label for="metres">המרחק במטרים</label>
           <input type="text" id="metres" dir="ltr" inputmode="decimal" autocomplete="off" size="8" aria-describedby="metres-error">
@@ -49,43 +31,69 @@
           <p id="metres-error" class="error" role="alert"></p>
         </form>
         <button type="button" id="cancel-measure" hidden>ביטול המדידה</button>
-      </section>
-
-      <section aria-labelledby="zones-title">
-        <h2 id="zones-title"><span class="step">3</span> שטחים</h2>
-        <p id="zones-missing" class="note">צריך קודם לבחור תמונה.</p>
-        <button type="button" id="draw" disabled>ציור שטח חדש</button>
         <p id="zones-scale" class="warning" hidden>צריך קנה מידה כדי לחשב</p>
-        <ol id="zones"></ol>
-      </section>
+        <p id="file-error" class="error" role="alert"></p>
+      </div>
 
-      <section aria-labelledby="summary-title">
-        <h2 id="summary-title"><span class="step">4</span> כמויות והורדה</h2>
+      <div class="plan">
+        <div id="empty">
+          <p>כאן תופיע התוכנית.<br>התחילו ב״בחירת תמונה״ בסרגל הכלים.</p>
+          <p class="note">JPG או PNG. התמונה נשארת במחשב ולא נשלחת לשום מקום.</p>
+        </div>
+        <div id="board" hidden>
+          <canvas id="canvas" dir="ltr" tabindex="0" aria-label="תמונת התוכנית"></canvas>
+        </div>
+      </div>
+
+      <ol id="zones" aria-label="שטחים"></ol>
+    </main>
+
+    <aside class="title-block">
+      <div class="cell heading">
+        <h1>מחשבון השתילה</h1>
+        <p class="byline">יונתן קימל · קורס AI</p>
+        <p id="status" role="status">טוען פייתון…</p>
+      </div>
+
+      <section class="cell legend" aria-label="מקרא וכמויות">
         <p id="summary-status" class="note" role="status"></p>
         <table id="totals" hidden>
-          <thead><tr><th scope="col">צמח</th><th scope="col">כמות</th></tr></thead>
+          <thead><tr><th scope="col">סימן</th><th scope="col">צמח</th><th scope="col">כמות</th></tr></thead>
           <tbody></tbody>
         </table>
         <p id="missing-zones" class="warning" role="status"></p>
-        <div class="actions">
-          <button type="button" id="save-csv" disabled>הורדת כמויות</button>
-          <button type="button" id="save-png" disabled>הורדת תוכנית</button>
-        </div>
-        <p id="export-error" class="error" role="alert"></p>
       </section>
-    </div>
-  </main>
-  <footer>
-    <details>
-      <summary>איך זה חושב?</summary>
-      <ul>
-        <li><bdi>Shapely</bdi>: שטחים וחיתוכים בין שטחים.</li>
-        <li><bdi>NumPy</bdi>: רשת נקודות השתילה.</li>
-        <li><bdi>pandas</bdi>: טבלת הצמחים וטבלת הכמויות.</li>
-      </ul>
-    </details>
-    <p id="versions" dir="ltr"></p>
-  </footer>
+
+      <div class="cell total" id="total-cell" hidden>
+        <span>סך הכול צמחים</span>
+        <strong id="total"></strong>
+      </div>
+
+      <div class="cell">
+        <p id="scale-value">קנה מידה: עוד לא נמדד</p>
+        <p id="file-name" class="note"></p>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="save-csv" disabled>הורדת כמויות</button>
+        <button type="button" id="save-png" disabled>הורדת תוכנית</button>
+      </div>
+      <p id="export-error" class="error" role="alert"></p>
+
+      <footer class="cell">
+        <details>
+          <summary>איך זה חושב?</summary>
+          <ul>
+            <li><bdi>Shapely</bdi>: שטחים וחיתוכים בין שטחים.</li>
+            <li><bdi>NumPy</bdi>: רשת נקודות השתילה.</li>
+            <li><bdi>pandas</bdi>: טבלת הצמחים וטבלת הכמויות.</li>
+          </ul>
+          <p>צבע העיגול הוא צבע הפריחה, או צבע העלים או הפרי כשהפריחה לא בולטת. קוטר העיגול הוא מרווח השתילה.</p>
+        </details>
+        <p id="versions" dir="ltr"></p>
+      </footer>
+    </aside>
+  </div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

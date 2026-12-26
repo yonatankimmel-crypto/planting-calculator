@@ -18,10 +18,15 @@ def test_versions_come_from_the_libraries():
 
 def test_plants_table():
     p = calc.load_plants(CSV)
-    assert len(p) == 25
-    assert p.loc["pistacia-lentiscus", "spacing_m"] == 2
-    assert p.loc["salvia-fruticosa", "spacing_m"] == 1.0
-    assert p.loc["salvia-fruticosa", "spacing_type"] == "estimate"
+    assert len(p) == 169
+    assert (p["spacing_m"] == p["width_m"]).all()
+    assert p.loc["pistacia-lentiscus", "spacing_m"] == 3
+    assert p.loc["pistacia-lentiscus", "source_spacing_m"] == 2
+
+
+def test_every_plant_group_has_examples():
+    counts = calc.load_plants(CSV)["group"].value_counts()
+    assert len(counts) == 12 and counts.min() >= 3
 
 
 def test_row_without_source_is_rejected():
@@ -68,7 +73,7 @@ def test_huge_area_is_refused():
 
 def zone(id, pts, plant="pistacia-lentiscus", layer="shrub", **mix):
     return {"id": id, "name": id, "layer": layer, "points": pts,
-            "mix": [{"plant": plant, "percent": 100, "spacing": None, **mix}]}
+            "mix": [{"plant": plant, "percent": 100, "spacing": 2, **mix}]}
 
 
 def sq(x0, x1):
@@ -136,12 +141,12 @@ def test_csv_opens_in_excel_with_hebrew_totals():
 def test_plants_json_list():
     items = json.loads(calc.plants_json(CSV))
     by_id = {p["id"]: p for p in items}
-    assert len(items) == 25
+    assert len(items) == 169
     lentisk = by_id["pistacia-lentiscus"]
     assert lentisk["name_he"] == "אלת המסטיק"
-    assert lentisk["spacing_m"] == 2.0 and lentisk["water_l_m2_year"] == 0
+    assert lentisk["spacing_m"] == 3.0 and lentisk["water_l_m2_year"] == 0
     sage = by_id["salvia-fruticosa"]
-    assert sage["spacing_type"] == "estimate" and sage["spacing_m"] == 1.0
+    assert sage["spacing_type"] == "width" and sage["spacing_m"] == 1.0
     assert by_id["gleditsia"]["water_l_m2_year"] is None
 
 
@@ -260,7 +265,7 @@ def test_a_zone_without_plants_still_cuts_and_has_no_error():
     half = [[50, 0], [100, 0], [100, 100], [50, 100]]
     project = {"scale": {"p1": [0, 0], "p2": [100, 0], "metres": 10}, "zones": [
         {"id": 1, "name": "", "layer": "shrub", "points": square,
-         "mix": [{"plant": "pistacia-lentiscus", "percent": 100, "spacing": None}]},
+         "mix": [{"plant": "pistacia-lentiscus", "percent": 100, "spacing": 2}]},
         {"id": 2, "name": "", "layer": "shrub", "points": half, "mix": []}]}
     old, new = json.loads(calc.calculate_json(json.dumps(project), CSV))["zones"]
     assert old["area_m2"] == 50
