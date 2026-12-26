@@ -16,6 +16,7 @@ MAX_SINGLE = 20_000
 MAX_MIX = 2_000
 MAX_CELLS_SINGLE = 50_000     # spots of the finest grid in the bounding box
 MAX_CELLS_MIX = 6_000
+MAX_NARROW_SCAN = 500
 
 
 def versions() -> dict[str, str]:
@@ -43,15 +44,24 @@ def load_plants(csv_text: str) -> pd.DataFrame:
 
 
 def _inset(area, spacing):
-    """Keep plants half a spacing from the edge; less when the area is too narrow."""
+    """Keep plants half a spacing from the edge; less in the parts that are too narrow for it."""
     distance = spacing / 2
     inner = area.buffer(-distance)
-    narrow = inner.is_empty
+    allowed, rest = [inner], area.difference(inner.buffer(distance))
+    narrow = False
     for _ in range(6):
-        if not inner.is_empty:
+        # Leftovers smaller than one plant's share of ground are only corners.
+        parts = [p for p in shapely.get_parts(rest) if p.area > ROW * spacing ** 2]
+        if not parts and not all(shape.is_empty for shape in allowed):
             break
+        rest = shapely.union_all(parts) if parts else rest
+        narrow = True
+        near = rest.buffer(distance)      # joins the narrow part to its wide neighbour
         distance /= 2
         inner = area.buffer(-distance)
+        allowed.append(inner.intersection(near))
+        rest = rest.difference(inner.buffer(distance))
+    inner = shapely.union_all(allowed)
     return (area if inner.is_empty else inner), narrow
 
 
@@ -74,18 +84,38 @@ def _grid(shape, spacing, dx=0.0, dy=0.0):
     return xy[_inside(shape, xy)]
 
 
+def _long_side(area):
+    """Direction of the long side of the area, as a unit vector."""
+    corners = shapely.get_coordinates(shapely.oriented_envelope(area))
+    sides = np.diff(corners[:3], axis=0)
+    side = max(sides, key=np.linalg.norm)
+    return side / np.linalg.norm(side)
+
+
 def _place_one(inner, spacing):
+    """The fullest of several shifted grids, both level and in line with the long side."""
     steps = range(6)
-    grids = [_grid(inner, spacing, i * spacing / 6, j * spacing * ROW / 3)
-             for i in steps for j in steps]
-    return max(grids, key=len)
+    x, y = _long_side(inner)
+    turn = np.array([[x, -y], [y, x]])
+    best = np.empty((0, 2))
+    for matrix in (np.eye(2), turn):
+        shape = shapely.transform(inner, lambda xy: xy @ matrix)
+        for i in steps:
+            for j in steps:
+                xy = _grid(shape, spacing, i * spacing / 6, j * spacing * ROW / 3)
+                if len(xy) > len(best):
+                    best = xy @ matrix.T
+    return best
 
 
-def _place_mix(area, spacing, target):
-    """Scan bottom-up; at each spot plant the species furthest behind its target."""
+def _place_mix(area, spacing, target, lengthwise=False):
+    """Scan bottom-up, or along the area; at each spot plant the species furthest behind its target."""
     finest = min(spacing.values())
     xy = _grid(_inset(area, finest)[0], finest / 6)
-    xy = xy[np.lexsort((xy[:, 0], np.round(xy[:, 1], 6)))]
+    if lengthwise:
+        xy = xy[np.argsort(xy @ _long_side(area), kind="stable")]
+    else:
+        xy = xy[np.lexsort((xy[:, 0], np.round(xy[:, 1], 6)))]
     free = {p: _inside(_inset(area, s)[0], xy) for p, s in spacing.items()}
     count = dict.fromkeys(spacing, 0)
     points, waiting, k = [], sorted(spacing, key=lambda p: -spacing[p]), 0
@@ -117,6 +147,9 @@ def place(area, mix):
     if single:
         plant, _, s = mix[0]
         points = [(plant, float(x), float(y)) for x, y in _place_one(_inset(area, s)[0], s)]
+        if narrow and target[plant] <= MAX_NARROW_SCAN and cells <= MAX_CELLS_MIX:
+            # One grid seldom lines up with a narrow part, so try a scan along the area as well.
+            points = max(points, _place_mix(area, spacing, target, lengthwise=True), key=len)
     else:
         points = _place_mix(area, spacing, target)
     if not points:

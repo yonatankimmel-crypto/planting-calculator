@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from shapely import Point, Polygon, box
+from shapely import Point, Polygon, affinity, box
 
 import calc
 
@@ -181,3 +181,33 @@ def test_spacing_close_to_zero_is_an_error_on_the_zone(spacing):
     zone = json.loads(calc.calculate_json(json.dumps(project), CSV))["zones"][0]
     assert "מרווח" in zone["error"]
     assert zone["points"] == []
+
+
+def test_a_wide_corner_does_not_empty_the_narrow_rest():
+    # 20 m long and mostly narrower than the 6 m spacing, with one corner just wide enough
+    area = Polygon([(0, 0), (20, 1), (20, 5.67), (10, 6), (0, 6.33)])
+    r = calc.place(area, [("tree", 100, 6)])
+    assert r["placed"]["tree"] >= 3
+    assert r["narrow"]
+
+
+def test_a_narrow_arm_is_planted_too():
+    area = box(0, 0, 10, 10).union(box(10, 4, 30, 5.5))
+    r = calc.place(area, [("a", 100, 2)])
+    arm = [x for _, x, _ in r["points"] if x > 11]
+    assert len(arm) >= 8
+    assert r["narrow"]
+    assert min(area.exterior.distance(Point(x, y)) for _, x, y in r["points"] if x < 9) > 0.99
+
+
+def test_corners_do_not_count_as_narrow():
+    assert not calc.place(SQUARE, [("a", 100, 2)])["narrow"]
+    assert not calc.place(Polygon([(0, 0), (20, 0), (0, 12)]), [("a", 100, 1)])["narrow"]
+
+
+@pytest.mark.parametrize("depth", [6.1, 7, 9])
+def test_a_tilted_area_holds_as_many_as_a_straight_one(depth):
+    area = box(0, 0, 20, depth)
+    straight = calc.place(area, [("tree", 100, 6)])["placed"]["tree"]
+    tilted = calc.place(affinity.rotate(area, 30), [("tree", 100, 6)])["placed"]["tree"]
+    assert tilted >= straight
