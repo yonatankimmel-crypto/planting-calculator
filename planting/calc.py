@@ -13,6 +13,8 @@ LAYERS = ("tree", "shrub", "groundcover")
 ROW = math.sqrt(3) / 2      # row distance in a triangular grid with spacing 1
 MAX_SINGLE = 20_000
 MAX_MIX = 2_000
+MAX_CELLS_SINGLE = 50_000     # spots of the finest grid in the bounding box
+MAX_CELLS_MIX = 6_000
 
 
 def versions() -> dict[str, str]:
@@ -105,10 +107,13 @@ def _place_mix(area, spacing, target):
 def place(area, mix):
     spacing = {p: s for p, _, s in mix}
     target = {p: max(1, round(pct / 100 * area.area / (ROW * s * s))) for p, pct, s in mix}
-    if sum(target.values()) > (MAX_SINGLE if len(mix) == 1 else MAX_MIX):
-        raise ValueError("יש יותר מדי צמחים בשטח. בדוק את קנה המידה או חלק את הפוליגון.")
+    single = len(mix) == 1
+    cells = area.envelope.area / (ROW * min(spacing.values()) ** 2)
+    if (sum(target.values()) > (MAX_SINGLE if single else MAX_MIX)
+            or cells > (MAX_CELLS_SINGLE if single else MAX_CELLS_MIX)):
+        raise ValueError("יש יותר מדי צמחים בשטח. בדוק את קנה המידה ואת המרווחים, או חלק את הפוליגון.")
     narrow = any(_inset(area, s)[1] for s in spacing.values())
-    if len(mix) == 1:
+    if single:
         plant, _, s = mix[0]
         points = [(plant, float(x), float(y)) for x, y in _place_one(_inset(area, s)[0], s)]
     else:

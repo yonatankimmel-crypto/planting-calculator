@@ -165,3 +165,8 @@ def test_other_bad_zones_report_errors_and_totals_stay_empty():
 def test_zone_with_wrong_mix_still_cuts():
     old, new = run(zone("old", sq(0, 100)), zone("new", sq(50, 150), percent=80))["zones"]
     assert old["area_m2"] == 50 and new["area_m2"] == 100 and new["error"]
+
+
+def test_tiny_spacing_with_a_small_share_is_refused():
+    with pytest.raises(ValueError, match="המרווחים"):
+        calc.place(box(0, 0, 20, 20), [("a", 99, 2), ("b", 1, 0.05)])
