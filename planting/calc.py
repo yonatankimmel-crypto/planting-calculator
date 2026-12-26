@@ -289,6 +289,17 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
                       ensure_ascii=False, allow_nan=False)
 
 
+def name_spot(points_json: str) -> str:
+    """Where to write a zone's name: its centre, or its widest part when the centre is outside it."""
+    shape = _polygon(json.loads(points_json), 1)
+    if shape is None:
+        return "null"
+    spot = shape.centroid
+    if not shape.contains(spot):
+        spot = Point(shapely.maximum_inscribed_circle(shape).coords[0])
+    return json.dumps([spot.x, spot.y])
+
+
 def _totals(planted, plants):
     counts = pd.DataFrame({"plant": planted}, dtype=object).groupby("plant").size()
     table = counts.rename("count").to_frame().join(plants[["name_he", "name_lat"]])

@@ -277,3 +277,17 @@ def test_a_long_bent_strip_with_many_plants_is_filled():
 def test_a_roomy_square_has_no_warning():
     r = calc.place(SQUARE, [("a", 100, 2)])
     assert not r["narrow"] and not r["few"]
+
+
+def test_the_name_of_a_bent_zone_is_inside_it():
+    bent = [[0, 0], [20, 0], [20, 2], [2, 2], [2, 13], [0, 13]]
+    x, y = json.loads(calc.name_spot(json.dumps(bent)))
+    assert Polygon(bent).buffer(-0.9).contains(Point(x, y))
+
+
+def test_the_name_of_a_simple_zone_is_in_its_centre():
+    assert json.loads(calc.name_spot("[[0, 0], [10, 0], [10, 4], [0, 4]]")) == [5, 2]
+
+
+def test_crossing_lines_have_no_name_spot():
+    assert json.loads(calc.name_spot("[[0, 0], [10, 10], [10, 0], [0, 10]]")) is None

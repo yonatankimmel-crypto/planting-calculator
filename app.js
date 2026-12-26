@@ -141,6 +141,14 @@ function middle(points) {
   return [0, 1].map((axis) => points.reduce((sum, p) => sum + p[axis], 0) / points.length);
 }
 
+const nameSpots = new WeakMap();   // the points of a zone -> Python's answer
+
+/** Where to write the name of a zone. Until Python is ready, the middle of its points. */
+function nameSpot(points) {
+  if (calc && !nameSpots.has(points)) nameSpots.set(points, JSON.parse(calc.name_spot(JSON.stringify(points))));
+  return nameSpots.get(points) ?? middle(points);
+}
+
 function drawMeasure(points, text) {
   line(points, { color: "#1f2421" });
   points.forEach((p) => dot(p, 4, "#1f2421"));
@@ -162,7 +170,7 @@ function draw() {
     zone.points.forEach((p) => dot(p, 3));
   }
   drawPlants(ctx, screenPixel());
-  for (const zone of state.zones) label(zone.name, middle(zone.points));
+  for (const zone of state.zones) label(zone.name, nameSpot(zone.points));
   if (state.scale) {
     drawMeasure([state.scale.p1, state.scale.p2], `${state.scale.metres} מ׳`);
   }
@@ -549,7 +557,7 @@ function planPicture() {
   target.clip();
   for (const zone of state.zones) line(zone.points, { closed: true, fill: ZONE_FILL, target, k });
   drawPlants(target, k);
-  for (const zone of state.zones) label(zone.name, middle(zone.points), target, k);
+  for (const zone of state.zones) label(zone.name, nameSpot(zone.points), target, k);
   target.restore();
 
   const text = (value, x, y, font, { direction = "rtl", align = "right", max } = {}) => {
@@ -743,7 +751,7 @@ async function startPython() {
   await loadScript(PYODIDE_URL);
   const pyodide = await loadPyodide();
   await pyodide.loadPackage(["shapely", "numpy", "pandas"]);
-  const response = await fetch("planting/calc.py");
+  const response = await fetch("planting/calc.py", { cache: "no-cache" });
   if (!response.ok) throw new Error(`planting/calc.py: HTTP ${response.status}`);
   pyodide.FS.writeFile("calc.py", await response.text());
   return pyodide.pyimport("calc");
