@@ -577,7 +577,6 @@ function renderSummary() {
 export function render() {
   const loaded = Boolean(state.image);
   $("empty").hidden = loaded;
-  $("banner").hidden = loaded;
   $("board").hidden = !loaded;
   $("zones-scale").hidden = !(state.zones.length && !state.scale);
 
@@ -747,9 +746,8 @@ async function openImage(file) {
   return true;
 }
 
-/** The plan from the banner, with its scale, zones and plants. Python calculates it like any other plan. */
+/** The plan from the opening window, with its scale, zones and plants. Python calculates it like any other plan. */
 async function openExample() {
-  $("example-error").textContent = "";
   try {
     const [picture, project] = await Promise.all(["example/garden.png", "example/garden.json"].map(async (url) => {
       const response = await fetch(url);
@@ -763,12 +761,13 @@ async function openExample() {
     render();
     canvas.focus();
   } catch (error) {
-    $("example-error").textContent = "לא הצלחנו לפתוח את הדוגמה. נסו שוב.";
+    $("file-error").textContent = "לא הצלחנו לפתוח את הדוגמה. רעננו את הדף ונסו שוב.";
     console.error(error);
   }
 }
 
-$("example").addEventListener("click", openExample);
+$("example").addEventListener("click", openExample);   // both buttons close the window by themselves
+$("banner").showModal();
 
 $("file").addEventListener("change", (event) => {
   const [file] = event.target.files;
