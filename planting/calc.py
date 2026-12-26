@@ -11,6 +11,7 @@ from shapely import Point, Polygon
 
 LAYERS = ("tree", "shrub", "groundcover")
 ROW = math.sqrt(3) / 2      # row distance in a triangular grid with spacing 1
+MIN_SPACING = 0.05          # metres
 MAX_SINGLE = 20_000
 MAX_MIX = 2_000
 MAX_CELLS_SINGLE = 50_000     # spots of the finest grid in the bounding box
@@ -111,7 +112,7 @@ def place(area, mix):
     cells = area.envelope.area / (ROW * min(spacing.values()) ** 2)
     if (sum(target.values()) > (MAX_SINGLE if single else MAX_MIX)
             or cells > (MAX_CELLS_SINGLE if single else MAX_CELLS_MIX)):
-        raise ValueError("יש יותר מדי צמחים בשטח. בדוק את קנה המידה ואת המרווחים, או חלק את הפוליגון.")
+        raise ValueError("יש יותר מדי צמחים בשטח. בדקו את קנה המידה ואת המרווחים, או חלקו את השטח.")
     narrow = any(_inset(area, s)[1] for s in spacing.values())
     if single:
         plant, _, s = mix[0]
@@ -138,7 +139,7 @@ def _positive(value):
 def _metres_per_pixel(scale):
     pixels = Point(scale["p1"]).distance(Point(scale["p2"]))
     if not (_positive(scale["metres"]) and pixels > 0):
-        raise ValueError("קנה מידה לא תקין: סמן שתי נקודות שונות והזן מרחק גדול מאפס.")
+        raise ValueError("קנה מידה לא תקין: סמנו שתי נקודות שונות והזינו מרחק גדול מאפס.")
     return scale["metres"] / pixels
 
 
@@ -161,20 +162,20 @@ def _mix(zone, plants):
             raise ValueError("נבחר צמח שלא נמצא בטבלה.")
         name = plants.at[plant, "name_he"]
         if plant in seen:
-            raise ValueError(f"הצמח {name} מופיע פעמיים באותו פוליגון.")
+            raise ValueError(f"הצמח {name} מופיע פעמיים באותו שטח.")
         if plants.at[plant, "layer"] != zone["layer"]:
-            raise ValueError(f"הצמח {name} לא שייך לשכבה של הפוליגון.")
+            raise ValueError(f"הצמח {name} לא שייך לשכבה של השטח.")
         if not _positive(percent):
             raise ValueError(f"האחוז של {name} חייב להיות גדול מאפס.")
         if spacing is None:
             spacing = float(plants.at[plant, "spacing_m"])
-        if not _positive(spacing):
-            raise ValueError(f"המרווח של {name} חייב להיות גדול מאפס.")
+        if not _positive(spacing) or spacing < MIN_SPACING:
+            raise ValueError(f"המרווח של {name} חייב להיות לפחות {MIN_SPACING} מ׳.")
         seen.add(plant)
         total += percent
         mix.append((plant, percent, spacing))
     if not math.isclose(total, 100, abs_tol=0.1):
-        raise ValueError("סכום האחוזים בפוליגון חייב להיות 100.")
+        raise ValueError("סכום האחוזים בשטח חייב להיות 100.")
     return mix
 
 
@@ -192,14 +193,14 @@ def calculate_json(project_json: str, plants_csv: str) -> str:
         results.append(result)
         try:
             if shape is None:
-                raise ValueError("הפוליגון לא תקין: צריך לפחות 3 נקודות, "
+                raise ValueError("השטח לא תקין: צריך לפחות 3 נקודות, "
                                  "והקווים לא יכולים להיות חוצים זה את זה או על קו אחד.")
             newer = [s for z, s in zip(zones[i + 1:], shapes[i + 1:])
                      if s is not None and z["layer"] == zone["layer"]]
             area = shape.difference(shapely.union_all(newer)) if newer else shape
             result["area_m2"] = round(area.area, 2)
             if newer and area.area < 1e-6:
-                raise ValueError("הפוליגון מכוסה כולו על ידי פוליגונים חדשים יותר באותה שכבה.")
+                raise ValueError("השטח מכוסה כולו על ידי שטחים חדשים יותר באותה שכבה.")
             mix = _mix(zone, plants)
             layout = place(area, mix)
         except ValueError as error:

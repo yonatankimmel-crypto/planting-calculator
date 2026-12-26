@@ -170,3 +170,14 @@ def test_zone_with_wrong_mix_still_cuts():
 def test_tiny_spacing_with_a_small_share_is_refused():
     with pytest.raises(ValueError, match="המרווחים"):
         calc.place(box(0, 0, 20, 20), [("a", 99, 2), ("b", 1, 0.05)])
+
+
+@pytest.mark.parametrize("spacing", [1e-200, 0.01])
+def test_spacing_close_to_zero_is_an_error_on_the_zone(spacing):
+    square = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    project = {"scale": {"p1": [0, 0], "p2": [100, 0], "metres": 10}, "zones": [
+        {"id": 1, "name": "", "layer": "shrub", "points": square,
+         "mix": [{"plant": "pistacia-lentiscus", "percent": 100, "spacing": spacing}]}]}
+    zone = json.loads(calc.calculate_json(json.dumps(project), CSV))["zones"][0]
+    assert "מרווח" in zone["error"]
+    assert zone["points"] == []

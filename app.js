@@ -207,9 +207,6 @@ function refresh() {
   if (wanted && calc) timer = setTimeout(calculate, 300);
 }
 
-/** Python's messages say "פוליגון"; the page calls it "שטח". */
-const zoneWords = (text) => text.replaceAll("פוליגונים", "שטחים").replaceAll("פוליגון", "שטח");
-
 async function calculate() {
   const request = wanted;
   // Let the browser paint "מחשב…" before Python blocks it. The second timer is for a hidden tab.
@@ -223,7 +220,7 @@ async function calculate() {
   } catch (error) {
     const message = String(error.message).trim().split("\n").at(-1);
     if (message.startsWith("ValueError: ")) {
-      calcError = zoneWords(message.slice("ValueError: ".length));
+      calcError = message.slice("ValueError: ".length);
     } else {
       calcError = "החישוב נכשל.";
       console.error(error);
@@ -428,9 +425,9 @@ function zoneRow(zone) {
     let text = "";
     if (pythonFailed) text = LOAD_FAILED;
     else if (!plants) text = "טוען פייתון…";
-    else if (!zone.mix.length) text = "בחר צמח";
+    else if (!zone.mix.length) text = "בחרו צמח";
     else if (wanted && !result && !calcError) text = "מחשב…";
-    else if (row?.error && !invalidField) text = zoneWords(row.error);
+    else if (row?.error && !invalidField) text = row.error;
     write(message, text);
     message.classList.toggle("error", pythonFailed || Boolean(row?.error));
     write(area, row?.area_m2 ? `שטח: ${format(row.area_m2, 1)} מ״ר` : "");
