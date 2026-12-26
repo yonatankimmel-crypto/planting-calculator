@@ -577,6 +577,7 @@ function renderSummary() {
 export function render() {
   const loaded = Boolean(state.image);
   $("empty").hidden = loaded;
+  $("banner").hidden = loaded;
   $("board").hidden = !loaded;
   $("zones-scale").hidden = !(state.zones.length && !state.scale);
 
@@ -743,7 +744,31 @@ async function openImage(file) {
   canvas.height = image.naturalHeight;
   $("file-name").textContent = file.name;
   setMode(null);
+  return true;
 }
+
+/** The plan from the banner, with its scale, zones and plants. Python calculates it like any other plan. */
+async function openExample() {
+  $("example-error").textContent = "";
+  try {
+    const [picture, project] = await Promise.all(["example/garden.png", "example/garden.json"].map(async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+      return url.endsWith("json") ? response.json() : response.blob();
+    }));
+    if (!await openImage(new File([picture], "גן קהילתי לדוגמה", { type: "image/png" }))) return;
+    state.scale = project.scale;
+    state.zones = project.zones.map((zone, i) => ({ ...zone, id: i + 1 }));
+    nextId = state.zones.length + 1;
+    render();
+    canvas.focus();
+  } catch (error) {
+    $("example-error").textContent = "לא הצלחנו לפתוח את הדוגמה. נסו שוב.";
+    console.error(error);
+  }
+}
+
+$("example").addEventListener("click", openExample);
 
 $("file").addEventListener("change", (event) => {
   const [file] = event.target.files;

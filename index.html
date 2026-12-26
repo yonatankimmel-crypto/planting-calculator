@@ -8,6 +8,23 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <section id="banner" aria-labelledby="banner-title">
+    <div class="banner-text">
+      <h2 id="banner-title">כמה צמחים צריך לתוכנית שלכם?</h2>
+      <ol>
+        <li>מעלים תמונה של תוכנית ומסמנים בה קנה מידה.</li>
+        <li>מציירים שטחים ובוחרים מתוך 169 צמחים.</li>
+        <li>מקבלים את מיקום הצמחים, מקרא וטבלת כמויות להורדה.</li>
+      </ol>
+      <div class="banner-actions">
+        <button type="button" id="example" class="primary">פתיחת הדוגמה</button>
+        <p class="note">אפשר לשנות בה הכול: שטחים, צמחים ומרווחים.</p>
+      </div>
+      <p id="example-error" class="error" role="alert"></p>
+    </div>
+    <img src="example/preview.jpg" width="1600" height="1000" alt="תוכנית של גן קהילתי עם רחבה, בריכה ושבילים. בשטחי השתילה מצוירים עצים, שיחים ועשבוניים כעיגולים בצבע הפריחה או העלים.">
+  </section>
+
   <div class="sheet">
     <nav class="rail" aria-label="כלים">
       <input type="file" id="file" class="visually-hidden" accept="image/jpeg,image/png">
@@ -37,7 +54,7 @@
 
       <div class="plan">
         <div id="empty">
-          <p>כאן תופיע התוכנית.<br>התחילו ב״בחירת תמונה״ בסרגל הכלים.</p>
+          <p>כאן תופיע התוכנית.<br>התחילו ב״בחירת תמונה״ בסרגל הכלים, או בדוגמה שלמעלה.</p>
           <p class="note">JPG או PNG. התמונה נשארת במחשב ולא נשלחת לשום מקום.</p>
         </div>
         <div id="board" hidden>
